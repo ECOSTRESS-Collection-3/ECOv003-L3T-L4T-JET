@@ -6,7 +6,7 @@ extracts all necessary paths and parameters, and performs initial validation che
 """
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from os.path import exists, join
 
 import colored_logging as cl
@@ -17,6 +17,13 @@ from pytictoc import TicToc
 from .L3TL4TJETConfig import L3TL4TJETConfig
 
 logger = logging.getLogger(__name__)
+
+
+class _NetrcWarningFilter(logging.Filter):
+    """Suppress non-fatal missing .netrc credential warnings in stateless containers."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "netrc credentials not found" not in record.getMessage()
 
 
 def _wrap_resilient_flush(handler: logging.Handler) -> logging.Handler:
@@ -46,7 +53,9 @@ def configure_pge_logging(log_filename: str, strip_console: bool = False) -> Non
 
     cl.configure(filename=log_filename, strip_console=strip_console)
 
+    netrc_filter = _NetrcWarningFilter()
     for handler in root_logger.handlers:
+        handler.addFilter(netrc_filter)
         _wrap_resilient_flush(handler)
 
 
@@ -67,7 +76,7 @@ def read_ECOv003_configuration(
     timer = TicToc()
     timer.tic()
 
-    logger.info(f"started L3T L4T JET run at {cl.time(datetime.utcnow())} UTC")
+    logger.info(f"started L3T L4T JET run at {cl.time(datetime.now(timezone.utc))} UTC")
     logger.info(f"L3T_L4T_JET PGE ({cl.val(runconfig.PGE_version)})")
     logger.info(f"L3T_L4T_JET run-config: {cl.file(runconfig_filename)}")
 

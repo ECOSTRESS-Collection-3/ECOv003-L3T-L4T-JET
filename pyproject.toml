@@ -48,7 +48,7 @@ dependencies = [
     "STIC-JPL~=1.6.0",
     "sun-angles~=1.7.0",
     "untangle~=1.3.0",
-    "verma-net-radiation~=1.11.0"
+    "verma-net-radiation~=1.11.0",
 ]
 
 requires-python = ">=3.12"
@@ -57,17 +57,17 @@ requires-python = ">=3.12"
 dev = [
     "build",
     "ECOv003-L2T-STARS~=1.19.0",
+    "jupyter",
     "pytest>=6.0",
     "pytest-cov",
-    "jupyter",
-    "twine"
+    "twine",
 ]
 
 [tool.setuptools.package-data]
 ECOv003_L3T_L4T_JET = ["*.xml", "*.onnx"]
 
 [project.urls]
-"Homepage" = "https://github.com/ECOSTRESS-Collection-3/ECOv003-L3T-L4T-JET"
+Homepage = "https://github.com/ECOSTRESS-Collection-3/ECOv003-L3T-L4T-JET"
 
 [tool.setuptools.packages.find]
 exclude = ["notebooks*", "examples*", "debugging*", "performance*"]
@@ -76,11 +76,14 @@ exclude = ["notebooks*", "examples*", "debugging*", "performance*"]
 ECOv003-L3T-L4T-JET = "ECOv003_L3T_L4T_JET.ECOv003_L3T_L4T_JET:main"
 
 [tool.pytest.ini_options]
+addopts = ["--import-mode=importlib"]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
 filterwarnings = [
     "ignore:numpy.ndarray size changed:RuntimeWarning",
     "ignore:The 'shapely.geos' module is deprecated:DeprecationWarning",
     # Suppress warnings from external daylight_evapotranspiration library
     "ignore:invalid value encountered in divide:RuntimeWarning:daylight_evapotranspiration",
     # Suppress pandas 3.1+ deprecation warning from external ECOv002_calval_tables library
-    "ignore:The 'mode.chained_assignment' option is deprecated:pandas.errors.Pandas4Warning:ECOv002_calval_tables"
+    "ignore:The 'mode.chained_assignment' option is deprecated:pandas.errors.Pandas4Warning:ECOv002_calval_tables",
 ]

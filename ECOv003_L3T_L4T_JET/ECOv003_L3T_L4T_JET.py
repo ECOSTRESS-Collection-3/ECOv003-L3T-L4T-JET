@@ -5,15 +5,16 @@ from os import makedirs
 from os.path import basename, join
 
 import colored_logging as cl
-
-from GEOS5FP import FailedGEOS5FPDownload
+from check_distribution import BlankOutputError
 from ECOv003_exit_codes import (
     AUXILIARY_SERVER_UNREACHABLE,
     BLANK_OUTPUT,
     ECOSTRESSExitCodeException,
     RUNCONFIG_FILENAME_NOT_SUPPLIED,
     SUCCESS_EXIT_CODE,
+    UNCLASSIFIED_FAILURE_EXIT_CODE,
 )
+from GEOS5FP import FailedGEOS5FPDownload
 from JET3 import BlankOutput, JET
 
 from .constants import (
@@ -236,7 +237,7 @@ def L3T_L4T_JET(
 
         logger.info(f"finished L3T L4T JET run in {cl.time(timer.tocvalue())} seconds")
 
-    except BlankOutput as exception:
+    except (BlankOutput, BlankOutputError) as exception:
         logger.exception(exception)
         exit_code = BLANK_OUTPUT
 
@@ -247,6 +248,10 @@ def L3T_L4T_JET(
     except ECOSTRESSExitCodeException as exception:
         logger.exception(exception)
         exit_code = exception.exit_code
+
+    except Exception as exception:
+        logger.exception(exception)
+        exit_code = UNCLASSIFIED_FAILURE_EXIT_CODE
 
     return exit_code
 
