@@ -3,9 +3,9 @@ from os.path import join, dirname, abspath, expanduser, basename
 from shutil import which
 import socket
 from uuid import uuid4
-from datetime import datetime
+from datetime import datetime, timezone
 
-from ECOv003_granules import L2TLSTE
+from ECOv003_granules import L2TLSTE, L3TJET
 from ECOv002_granules import L2TLSTE as ECOv002L2TLSTE
 
 import logging
@@ -71,8 +71,13 @@ def generate_L3T_L4T_JET_runconfig(
         product_counter = 1
 
     time_UTC = L2T_LSTE_granule.time_UTC
-    timestamp = f"{time_UTC:%Y%m%dT%H%M%S}"
-    granule_ID = f"ECOv{collection}_L3T_JET_{orbit:05d}_{scene:03d}_{tile}_{timestamp}_{build}_{product_counter:02d}"
+    granule_ID = L3TJET.generate_granule_name(
+        orbit,
+        scene,
+        tile,
+        time_UTC,
+        process_count=product_counter,
+    )
 
     if working_directory is None:
         working_directory = granule_ID
@@ -119,10 +124,10 @@ def generate_L3T_L4T_JET_runconfig(
         processing_node = socket.gethostname()
 
     if production_datetime is None:
-        production_datetime = datetime.utcnow()
+        production_datetime = datetime.now(timezone.utc)
 
     if isinstance(production_datetime, datetime):
-        production_datetime = str(production_datetime)
+        production_datetime = f"{production_datetime:%Y-%m-%dT%H:%M:%SZ}"
 
     if job_ID is None:
         job_ID = production_datetime

@@ -13,17 +13,17 @@ DOCKER_RUN_FLAGS ?= --platform linux/amd64
 # Include a Makefile.local to override things, if found
 -include Makefile.local
 
-.PHONY: clean test verify build twine-upload dist install uninstall reinstall \
+.PHONY: clean test verify build wheel sdist twine-upload dist install uninstall reinstall \
         environment remove-environment colima-start colima-reset \
         docker-build docker-build-toolchain docker-build-installation docker-build-runtime \
         docker-rebuild-toolchain docker-rebuild-installation docker-rebuild-runtime docker-rebuild-all \
         docker-interactive docker-remove docker-clean \
         smoke-test smoke-test-cli docker-smoke-test \
-        compile-documentation repomix generate-history show-issues
+        compile-documentation repomix generate-history show-issues show-version-history open-github
 
 # Clean up build artifacts and temporary files
 clean:
-	rm -rf *.o *.out *.log
+	rm -rf *.o *.out *.log *.patch
 	rm -rf build/
 	rm -rf dist/
 	rm -rf *.egg-info
@@ -46,9 +46,14 @@ smoke-test-cli:
 verify:
 	python -c "from JET3 import verify; exit(0 if verify() else 1)"
 
-# Build the Python package
-build:
-	python -m build
+# Build the Python wheel and source distribution
+wheel:
+	python -m build --wheel
+
+sdist:
+	python -m build --sdist
+
+build: wheel sdist
 
 # Upload the built package to PyPI using Twine
 twine-upload:
@@ -143,7 +148,9 @@ compile-documentation:
 	bash documentation/ECOv003_L3_L4_JET_User_Guide.sh
 
 repomix:
-	npx repomix -o $(PACKAGE_NAME)-repomix.xml --ignore "**/*.pdf,**/*.jpeg,**/*.dat,**/*.ipynb,**/*.tex,*-repomix*.xml"
+	npx repomix -o $(PACKAGE_NAME)-repomix.xml \
+		--include "README.md,makefile,pyproject.toml,Dockerfile,LICENSE,.gitignore,.github/**,ECOv003_L3T_L4T_JET/**,examples/**,performance/**,tests/**,documentation/**/*.sh,reproduce_aquasebs_blank.py" \
+		--ignore "**/*.lock,notes/**,documentation/**/*.md,**/*.txt,**/*.pdf,**/*.jpeg,**/*.dat,**/*.ipynb,**/*.tex,**/Manifest.toml,*-repomix*.xml,*.patch"
 
 generate-history:
 	fish -c ' \
@@ -201,3 +208,113 @@ generate-history:
 
 show-issues:
 	gh issue list --state open --json number,title,body --template '{{range .}}## #{{.number}}: {{.title}}{{"\n\n"}}{{.body}}{{"\n\n---\n\n"}}{{end}}'
+
+define VERSION_HISTORY_SCRIPT
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import json, os, re, subprocess, tomllib, urllib.request
+
+UPSTREAM_PACKAGES = [
+    "JET3",
+    "GEOS5FP",
+    "BESS-JPL",
+    "PM-JPL",
+    "PTJPLSM",
+    "STIC-JPL",
+    "AquaSEBS",
+    "FLiESANN",
+    "verma-net-radiation",
+    "ECOv003-granules",
+    "ECOv003-exit-codes",
+    "ECOv003-CMR",
+    "rasters",
+    "colored-logging",
+    "ECOv003-L2T-STARS",
+]
+
+def parse_ts(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+def fetch_pypi_history(pkg):
+    req = urllib.request.Request(
+        f"https://pypi.org/simple/{pkg}/",
+        headers={"Accept": "application/vnd.pypi.simple.v1+json"},
+    )
+    version_times = {}
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.load(resp)
+        prefix = re.sub(r"[-_.]+", "_", pkg).lower() + "-"
+        for f in data.get("files", []):
+            ut, fn = f.get("upload-time"), f.get("filename", "")
+            if not ut or not fn.lower().startswith(prefix):
+                continue
+            rest = fn[len(prefix):]
+            ver = rest.split("-")[0] if fn.endswith(".whl") else rest.removesuffix(".tar.gz").removesuffix(".zip")
+            ts = parse_ts(ut)
+            if ver not in version_times or ts < version_times[ver]:
+                version_times[ver] = ts
+    except Exception:
+        with urllib.request.urlopen(f"https://pypi.org/pypi/{pkg}/json", timeout=15) as resp:
+            data = json.load(resp)
+        for ver, files in data.get("releases", {}).items():
+            times = [parse_ts(f["upload_time_iso_8601"]) for f in files if f.get("upload_time_iso_8601")]
+            if times:
+                version_times[ver] = min(times)
+    return pkg, sorted((ts, ver) for ver, ts in version_times.items())
+
+def get_git_releases():
+    tags = subprocess.check_output(
+        ["git", "for-each-ref", "--sort=creatordate", "--format=%(refname:short)|%(creatordate:iso-strict)", "refs/tags"],
+        text=True,
+    ).strip().splitlines()
+    rels = [(line.split("|")[0], parse_ts(line.split("|")[1])) for line in tags if line]
+    head_ts = subprocess.check_output(["git", "show", "-s", "--format=%cI", "HEAD"], text=True).strip()
+    rels.append(("HEAD", parse_ts(head_ts)))
+    rel_filter = os.environ.get("RELEASE", "").strip()
+    return [r for r in rels if not rel_filter or r[0] == rel_filter]
+
+def get_declared_pins(rev):
+    try:
+        raw = subprocess.check_output(["git", "show", f"{rev}:pyproject.toml"], text=True, stderr=subprocess.DEVNULL)
+        parsed = tomllib.loads(raw)
+        deps = parsed.get("project", {}).get("dependencies", []) + parsed.get("project", {}).get("optional-dependencies", {}).get("dev", [])
+    except Exception:
+        return {}
+    pins = {}
+    for d in deps:
+        s = d.strip()
+        idx = 0
+        while idx < len(s) and (s[idx].isalnum() or s[idx] in "_.-"):
+            idx += 1
+        if idx > 0:
+            pins[s[:idx].lower().replace("_", "-")] = s[idx:].strip() or "*"
+    return pins
+
+releases = get_git_releases()
+with ThreadPoolExecutor(max_workers=8) as pool:
+    histories = dict(pool.map(fetch_pypi_history, UPSTREAM_PACKAGES))
+
+print("| JET Release | JET Release Date (UTC) | Upstream Package | Latest Version at Release | Package Release Date (UTC) | Declared Pin |")
+print("| :--- | :--- | :--- | :--- | :--- | :--- |")
+for rev, jet_ts in releases:
+    pins = get_declared_pins(rev)
+    jet_date = jet_ts.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
+    for pkg in UPSTREAM_PACKAGES:
+        latest_ver, latest_date = "—", "—"
+        for rel_ts, rel_ver in histories.get(pkg, []):
+            if rel_ts <= jet_ts:
+                latest_ver = rel_ver
+                latest_date = rel_ts.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
+            else:
+                break
+        declared = pins.get(pkg.lower().replace("_", "-"), "—")
+        print(f"| **{rev}** | {jet_date} | `{pkg}` | `{latest_ver}` | {latest_date} | `{declared}` |")
+endef
+export VERSION_HISTORY_SCRIPT
+
+show-version-history:
+	@python -c "$$VERSION_HISTORY_SCRIPT"
+
+open-github:
+	gh browse -b $$(git branch --show-current)

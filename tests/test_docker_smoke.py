@@ -26,6 +26,7 @@ class TestPackageImport:
             'ECOv003_L3T_L4T_JET.ECOv003_L3T_L4T_JET',
             'ECOv003_L3T_L4T_JET.L3TL4TJETConfig',
             'ECOv003_L3T_L4T_JET.constants',
+            'ECOv003_L3T_L4T_JET.main',
             'ECOv003_L3T_L4T_JET.read_ECOv003_configuration',
             'ECOv003_L3T_L4T_JET.read_ECOv003_inputs',
             'ECOv003_L3T_L4T_JET.write_ECOv003_products',
@@ -69,14 +70,25 @@ class TestCriticalDependencies:
         assert rasters is not None
 
     def test_geos5fp_and_jet3_api_contract(self):
-        """Verify GEOS5FPConnection exposes SI-suffixed methods, unit transforms, and JET3 compatibility."""
+        """Verify GEOS5FPConnection exposes SI-suffixed methods, unit transforms, GDAL drivers, and JET3 compatibility."""
         import numpy as np
+        import rasterio
         from GEOS5FP import GEOS5FPConnection
         from GEOS5FP.constants import VARIABLE_TRANSFORMATIONS
         from JET3 import JET
-        from ECOv003_L3T_L4T_JET.constants import BIAS_CORRECT_FLIES_ANN
+        from ECOv003_L3T_L4T_JET import L3T_L4T_JET
+        from ECOv003_L3T_L4T_JET.constants import (
+            BIAS_CORRECT_FLIES_ANN,
+            ZERO_COT_CORRECTION,
+        )
 
+        with rasterio.Env() as env:
+            drivers = env.drivers()
+            assert "netCDF" in drivers
+            assert "HDF5" in drivers
         assert BIAS_CORRECT_FLIES_ANN is False
+        assert ZERO_COT_CORRECTION is True
+        assert inspect.signature(L3T_L4T_JET).parameters["zero_COT_correction"].default is True
 
         assert "vapor_gccm" in VARIABLE_TRANSFORMATIONS
         assert "ozone_cm" in VARIABLE_TRANSFORMATIONS

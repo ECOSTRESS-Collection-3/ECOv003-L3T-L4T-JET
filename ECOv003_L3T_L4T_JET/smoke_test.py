@@ -52,6 +52,7 @@ def test() -> bool:
         'ECOv003_L3T_L4T_JET.L3TL4TJETConfig',
         'ECOv003_L3T_L4T_JET.constants',
         'ECOv003_L3T_L4T_JET.generate_L3T_L4T_JET_runconfig',
+        'ECOv003_L3T_L4T_JET.main',
         'ECOv003_L3T_L4T_JET.read_ECOv003_configuration',
         'ECOv003_L3T_L4T_JET.read_ECOv003_inputs',
         'ECOv003_L3T_L4T_JET.runconfig',
@@ -129,19 +130,36 @@ def test() -> bool:
         all_passed = False
     print()
 
-    # Test 7: Upstream API & unit contract compatibility (GEOS5FP & JET3)
-    print("[TEST] Upstream API & Unit Compatibility (GEOS5FP & JET3)")
+    # Test 7: Upstream API, GDAL driver & Collection 3 baseline invariants
+    print("[TEST] Upstream API, GDAL Drivers & Collection 3 Baseline Invariants")
     try:
         import numpy as np
+        import rasterio
         from GEOS5FP import GEOS5FPConnection
         from GEOS5FP.constants import VARIABLE_TRANSFORMATIONS
         from JET3 import JET
-        from ECOv003_L3T_L4T_JET.constants import BIAS_CORRECT_FLIES_ANN
+        from ECOv003_L3T_L4T_JET import L3T_L4T_JET
+        from ECOv003_L3T_L4T_JET.constants import (
+            BIAS_CORRECT_FLIES_ANN,
+            ZERO_COT_CORRECTION,
+        )
+
+        with rasterio.Env() as env:
+            drivers = env.drivers()
+            assert "netCDF" in drivers, "GDAL netCDF driver unavailable"
+            assert "HDF5" in drivers, "GDAL HDF5 driver unavailable"
+        print("  ✓ GDAL netCDF and HDF5 drivers available")
 
         assert BIAS_CORRECT_FLIES_ANN is False, (
             "BIAS_CORRECT_FLIES_ANN must be False in PGE constants to match Collection 3 baseline"
         )
-        print("  ✓ BIAS_CORRECT_FLIES_ANN is False")
+        assert ZERO_COT_CORRECTION is True, (
+            "ZERO_COT_CORRECTION must be True in PGE constants to match Collection 3 baseline"
+        )
+        assert inspect.signature(L3T_L4T_JET).parameters["zero_COT_correction"].default is True, (
+            "L3T_L4T_JET default zero_COT_correction must be True"
+        )
+        print("  ✓ BIAS_CORRECT_FLIES_ANN is False and ZERO_COT_CORRECTION is True")
 
         assert "vapor_gccm" in VARIABLE_TRANSFORMATIONS, "GEOS5FP missing vapor_gccm unit transformation"
         assert "ozone_cm" in VARIABLE_TRANSFORMATIONS, "GEOS5FP missing ozone_cm unit transformation"
